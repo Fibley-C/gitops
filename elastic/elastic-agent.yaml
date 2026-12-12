@@ -114,6 +114,14 @@ spec:
         # with "failed to read token file /var/run/secrets/kubernetes.io/...",
         # which silently drops container logs.
         automountServiceAccountToken: true
+        # The API server audit log only exists on the control-plane node, which
+        # is tainted. Tolerate that taint so one agent pod runs there and can
+        # read /var/lib/rancher/k3s/server/logs/audit.log.
+        tolerations:
+          - key: CriticalAddonsOnly
+            operator: Equal
+            value: "true"
+            effect: NoExecute
         securityContext:
           runAsUser: 0
         containers:
@@ -149,6 +157,10 @@ spec:
               - name: varlibdockercontainers
                 mountPath: /hostfs/var/lib/docker/containers
                 readOnly: true
+              # k3s API server audit log (control-plane node only)
+              - name: k3s-audit
+                mountPath: /var/log/k3s-audit
+                readOnly: true
         volumes:
           - name: proc
             hostPath:
@@ -162,3 +174,7 @@ spec:
           - name: varlibdockercontainers
             hostPath:
               path: /var/lib/docker/containers
+          - name: k3s-audit
+            hostPath:
+              path: /var/lib/rancher/k3s/server/logs
+              type: DirectoryOrCreate
