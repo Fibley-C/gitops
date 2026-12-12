@@ -10,6 +10,12 @@ spec:
   version: 9.6.0
   mode: fleet
   fleetServerEnabled: true
+  # Required: ECK creates the "default policy with Fleet Server integration"
+  # through Kibana. Without this reference the policy is never created and the
+  # pod loops on "Waiting on default policy with Fleet Server integration"
+  # until it times out after 2m.
+  kibanaRef:
+    name: kibana
   elasticsearchRefs:
     - name: elasticsearch
   deployment:
