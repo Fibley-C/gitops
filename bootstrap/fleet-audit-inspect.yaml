@@ -1,0 +1,40 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: fleet-audit-inspect
+  namespace: elastic
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 300
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: insp
+          image: alpine:3.20
+          env:
+            - name: ELASTIC_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: elasticsearch-es-elastic-user
+                  key: elastic
+          command:
+            - sh
+            - -c
+            - |
+              apk add --no-cache curl jq >/dev/null 2>&1
+              KIBANA=http://kibana-kb-http:5601
+              A="elastic:$ELASTIC_PASSWORD"
+              echo "=== agent policies ==="
+              curl -s -u "$A" "$KIBANA/api/fleet/agent_policies" \
+                | jq -r '.items[] | "  \(.id)  \(.name)"'
+              echo
+              echo "=== custom logs package available? ==="
+              curl -s -u "$A" "$KIBANA/api/fleet/epm/packages?perPage=200" \
+                | jq -r '.items[] | select(.name|test("^log$|log$|custom")) | "  \(.name) v\(.version)"' | head -8
+              echo
+              echo "=== log package inputs/streams (if installed) ==="
+              curl -s -u "$A" "$KIBANA/api/fleet/epm/packages/log" \
+                | jq -r '"  installed: " + (.item.status // "no")' 2>/dev/null
+              curl -s -u "$A" "$KIBANA/api/fleet/packages/log" \
+                | jq -r '.item | "  version=\(.version) inputs=" + ((.policy_template.inputs|map(.type))|join(","))' 2>/dev/null
