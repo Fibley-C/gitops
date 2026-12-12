@@ -1,0 +1,46 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: detections-raw
+  namespace: elastic
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 300
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: raw
+          image: alpine:3.20
+          env:
+            - name: ELASTIC_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: elasticsearch-es-elastic-user
+                  key: elastic
+            - name: KIBANA
+              value: http://kibana-kb-http:5601
+          command:
+            - sh
+            - -c
+            - |
+              apk add --no-cache curl jq >/dev/null 2>&1
+              A="elastic:$ELASTIC_PASSWORD"
+              echo "=== RAW prebuilt_rules/status ==="
+              curl -s -u "$A" "$KIBANA/api/detection_engine/prebuilt_rules/status" | head -c 800; echo
+              echo
+              echo "=== RAW package installationInfo ==="
+              curl -s -u "$A" "$KIBANA/api/fleet/epm/packages/security_detection_engine" \
+                | jq '.item | {name, version, status, installationInfo: (.installationInfo // {} | {type, installed_at, install_source, install_status})}' 2>/dev/null
+              echo
+              echo "=== does the security_detection_engine zip download? ==="
+              curl -s -o /dev/null -w '  epr zip -> HTTP %{http_code}  size=%{size_download}\n' --max-time 25 \
+                "https://epr.elastic.co/epr/security_detection_engine/security_detection_engine-9.6.5.zip"
+              echo
+              echo "=== rules index doc count (raw ES) ==="
+              curl -s -u "$A" --cacert /certs/ca.crt -k \
+                "https://elasticsearch-es-http.elastic.svc:9200/.kibana_alerting_cases_*/_count" 2>/dev/null | head -c 200; echo
+      volumes:
+        - name: es-ca
+          secret:
+            secretName: elasticsearch-es-http-certs-public

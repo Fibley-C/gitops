@@ -1,0 +1,138 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: enable-matched-rules
+  namespace: elastic
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 600
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: sel
+          image: alpine:3.20
+          env:
+            - name: ELASTIC_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: elasticsearch-es-elastic-user
+                  key: elastic
+            - name: DRY_RUN
+              value: "false"
+          volumeMounts:
+            - name: es-ca
+              mountPath: /certs
+              readOnly: true
+          command:
+            - sh
+            - -c
+            - |
+              apk add --no-cache curl jq python3 >/dev/null 2>&1
+              cat > /tmp/sel.py <<'PYEOF'
+              import json, fnmatch, re, os, ssl, base64, urllib.request, urllib.error
+
+              ES   = "https://elasticsearch-es-http.elastic.svc:9200"
+              KIB  = "http://kibana-kb-http:5601"
+              PW   = os.environ["ELASTIC_PASSWORD"]
+              DRY  = os.environ.get("DRY_RUN", "false") == "true"
+              CTX  = ssl.create_default_context(cafile="/certs/ca.crt")
+              BASIC = "Basic " + base64.b64encode(f"elastic:{PW}".encode()).decode()
+
+              def call(url, body=None, ctx=CTX, kibana=False):
+                  data = json.dumps(body).encode() if body is not None else None
+                  hdrs = {"Content-Type": "application/json", "Authorization": BASIC}
+                  if kibana:
+                      hdrs["kbn-xsrf"] = "true"
+                  req = urllib.request.Request(url, data=data, method="POST" if data else "GET",
+                          headers=hdrs)
+                  try:
+                      return json.load(urllib.request.urlopen(req, context=ctx, timeout=120))
+                  except urllib.error.HTTPError as e:
+                      print(f"    HTTP {e.code}: {e.read().decode()[:300]}")
+                      raise
+
+              # --- what data actually exists ---
+              names = set()
+              for r in call(f"{ES}/_cat/indices?h=index&format=json"):
+                  names.add(r["index"])
+              for d in call(f"{ES}/_data_stream")["data_streams"]:
+                  names.add(d["name"])
+              norm = set()
+              for n in names:
+                  norm.add(n)
+                  m = re.match(r"^\.ds-(.+?)-\d{4}\.\d{2}\.\d{2}-\d+$", n)
+                  if m: norm.add(m.group(1))
+                  m = re.match(r"^\.ds-(.+?)-\d+$", n)
+                  if m: norm.add(m.group(1))
+              names |= norm
+              real = sorted(n for n in names if not n.startswith(".kibana") and not n.startswith(".internal"))
+              print(f"  data streams / indices visible: {len(real)}")
+              for n in real[:8]: print(f"    {n}")
+
+              # --- fetch critical + high rules ---
+              body = {"size": 1200, "_source": ["alert"],
+                      "query": {"terms": {"alert.params.severity": ["critical", "high"]}}}
+              hits = call(f"{ES}/.kibana_alerting_cases_*/_search", body)["hits"]["hits"]
+              print(f"\n  critical+high rules found: {len(hits)}")
+
+              def patterns_of(a):
+                  p = a.get("params", {}) or {}
+                  out = []
+                  for key in ("index", "indexes", "indices"):
+                      v = p.get(key)
+                      if isinstance(v, list): out += [str(x) for x in v]
+                      elif isinstance(v, str) and v: out.append(v)
+                  q = p.get("query") or ""
+                  if isinstance(q, str) and q:
+                      for m in re.finditer(r"(?i)\bFROM\s+([A-Za-z0-9_.*\-]+(?:\s*,\s*[A-Za-z0-9_.*\-]+)*)", q):
+                          out += [t.strip() for t in m.group(1).split(",")]
+                  return sorted(set(x for x in out if x and x != "*"))
+
+              matches, unmatched, nomatch, already = [], [], [], []
+              for h in hits:
+                  a = h["_source"]["alert"]
+                  sev = (a.get("params") or {}).get("severity")
+                  name = a.get("name", "?")
+                  enabled = bool(a.get("enabled"))
+                  pats = patterns_of(a)
+                  if enabled:
+                      already.append((sev, name)); continue
+                  if not pats:
+                      unmatched.append((sev, name)); continue
+                  hit = any(fnmatch.fnmatch(n, pat) for pat in pats for n in names)
+                  (matches if hit else nomatch).append((sev, name, pats, h["_id"].replace("alert:", "", 1)))
+
+              print(f"  already enabled : {len(already)}")
+              print(f"  MATCH our data  : {len(matches)}   <- will enable")
+              print(f"  no matching data: {len(nomatch)}")
+              print(f"  no index hinted : {len(unmatched)} (ES|QL/ML, can't verify)")
+              for sev in ("critical", "high"):
+                  print(f"    {sev:9s} matched: {sum(1 for m in matches if m[0]==sev)}")
+              print("\n  sample of rules to enable:")
+              for m in matches[:12]:
+                  print(f"    [{m[0]:8s}] {m[1][:66]}  <- {','.join(m[2])[:40]}")
+
+              if DRY or not matches:
+                  print("\n  DRY RUN / nothing to enable")
+              else:
+                  ids = [m[3] for m in matches]
+                  print(f"\n  enabling {len(ids)} rules via bulk_action ...")
+                  ok = fail = 0
+                  for i in range(0, len(ids), 100):
+                      chunk = ids[i:i+100]
+                      try:
+                          resp = call(f"{KIB}/api/detection_engine/rules/_bulk_action",
+                                      {"action": "enable", "ids": chunk},
+                                      ctx=None, kibana=True)
+                          s = resp.get("summary", {})
+                          ok += s.get("succeeded", 0); fail += s.get("failed", 0)
+                      except Exception as e:
+                          fail += len(chunk); print(f"    chunk {i}: {e}")
+                  print(f"  enabled OK={ok}  failed={fail}")
+              PYEOF
+              python3 /tmp/sel.py
+      volumes:
+        - name: es-ca
+          secret:
+            secretName: elasticsearch-es-http-certs-public

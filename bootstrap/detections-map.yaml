@@ -1,0 +1,48 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: detections-map
+  namespace: elastic
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 300
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: map
+          image: alpine:3.20
+          env:
+            - name: ELASTIC_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: elasticsearch-es-elastic-user
+                  key: elastic
+          volumeMounts:
+            - name: es-ca
+              mountPath: /certs
+              readOnly: true
+          command:
+            - sh
+            - -c
+            - |
+              apk add --no-cache curl jq >/dev/null 2>&1
+              ES=https://elasticsearch-es-http.elastic.svc:9200
+              A="elastic:$ELASTIC_PASSWORD"
+              echo "=== mapping fields containing 'severity' ==="
+              curl -s -u "$A" --cacert /certs/ca.crt "$ES/.kibana_alerting_cases_*/_mapping" \
+                | jq -r '[.. | objects | to_entries[]? | select(.key|test("severity")) | .key] | unique | .[] | "  " + .' 2>/dev/null | head -12
+              echo
+              echo "=== rule counts by severity (ES aggregation) ==="
+              curl -s -u "$A" --cacert /certs/ca.crt -H 'Content-Type: application/json' \
+                "$ES/.kibana_alerting_cases_*/_search?size=0" -d '{
+                  "query": {"bool": {"filter": [{"term": {"type": "alert"}}]}},
+                  "aggs": {
+                    "sev": {"terms": {"field": "alert.attributes.severity", "size": 10}},
+                    "on":  {"terms": {"field": "alert.attributes.enabled", "size": 2}}
+                  }
+                }' | jq -r '  "  by severity:", (.aggregations.sev.buckets[]? | "    \(.key): \(.doc_count)"), "  enabled:", (.aggregations.on.buckets[]? | "    \(.key): \(.doc_count)")' 2>/dev/null
+      volumes:
+        - name: es-ca
+          secret:
+            secretName: elasticsearch-es-http-certs-public

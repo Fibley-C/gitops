@@ -1,0 +1,50 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: detections-doc
+  namespace: elastic
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 300
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: doc
+          image: alpine:3.20
+          env:
+            - name: ELASTIC_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: elasticsearch-es-elastic-user
+                  key: elastic
+          volumeMounts:
+            - name: es-ca
+              mountPath: /certs
+              readOnly: true
+          command:
+            - sh
+            - -c
+            - |
+              apk add --no-cache curl jq >/dev/null 2>&1
+              ES=https://elasticsearch-es-http.elastic.svc:9200
+              A="elastic:$ELASTIC_PASSWORD"
+              echo "=== one rule doc: top-level shape ==="
+              curl -s -u "$A" --cacert /certs/ca.crt "$ES/.kibana_alerting_cases_*/_search?size=1" \
+                | jq -r '.hits.hits[0]._source | keys | "  " + join(", ")' 2>/dev/null
+              echo
+              echo "=== where does severity live? ==="
+              curl -s -u "$A" --cacert /certs/ca.crt "$ES/.kibana_alerting_cases_*/_search?size=1" \
+                | jq -r '.hits.hits[0]._source | [paths(scalars) as $p | select($p[-1]|test("severity|enabled")) | ($p|join("."))] | .[] | "  " + .' 2>/dev/null
+              echo
+              echo "=== counts by that path ==="
+              F=$(curl -s -u "$A" --cacert /certs/ca.crt "$ES/.kibana_alerting_cases_*/_search?size=1" \
+                | jq -r '.hits.hits[0]._source | [paths(scalars) as $p | select($p[-1]=="severity") | ($p|join("."))] | .[0]')
+              echo "  using field: $F"
+              curl -s -u "$A" --cacert /certs/ca.crt -H 'Content-Type: application/json' \
+                "$ES/.kibana_alerting_cases_*/_search?size=0" -d "{\"aggs\":{\"s\":{\"terms\":{\"field\":\"$F\",\"size\":10}}}}" \
+                | jq -r '  .aggregations.s.buckets[]? | "    \(.key): \(.doc_count)"' 2>/dev/null
+      volumes:
+        - name: es-ca
+          secret:
+            secretName: elasticsearch-es-http-certs-public

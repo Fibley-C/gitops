@@ -1,0 +1,36 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: detections-dbg2
+  namespace: elastic
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 300
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: dbg
+          image: alpine:3.20
+          env:
+            - name: ELASTIC_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: elasticsearch-es-elastic-user
+                  key: elastic
+            - name: KIBANA
+              value: http://kibana-kb-http:5601
+          command:
+            - sh
+            - -c
+            - |
+              apk add --no-cache curl jq >/dev/null 2>&1
+              A="elastic:$ELASTIC_PASSWORD"
+              q() {
+                printf '  filter=[%s]\n' "$1"
+                curl -s -u "$A" -G "$KIBANA/api/detection_engine/rules/_find" \
+                  --data-urlencode "per_page=1" --data-urlencode "filter=$1" | head -c 220; echo
+              }
+              q 'alert.attributes.severity: critical'
+              q 'alert.attributes.severity: "critical"'
+              q 'alert.attributes.severity: (critical or high)'
