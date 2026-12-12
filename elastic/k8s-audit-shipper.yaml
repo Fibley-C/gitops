@@ -1,0 +1,119 @@
+# Ships the k3s API server audit log into Elasticsearch.
+#
+# Why not the Elastic Agent: the fleet "log" (Custom Logs) package is marked
+# deprecated in 9.6 and exposes no input ids, so Fleet rejects every package
+# policy for it ("Input not found"). Filebeat does the job with no Fleet
+# dependency and is scoped to the control-plane node only.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: k8s-audit-shipper-config
+  namespace: elastic
+data:
+  filebeat.yml: |
+    filebeat.inputs:
+      - type: filestream
+        id: k3s-apiserver-audit
+        enabled: true
+        paths:
+          - /host-logs/k3s-audit.log
+        parsers:
+          - ndjson:
+              target: ""
+              add_error_key: true
+              overwrite_keys: true
+        fields:
+          data_stream:
+            type: logs
+            dataset: k8s_audit
+            namespace: default
+          event:
+            module: k8s_audit
+
+    processors:
+      - drop_fields:
+          fields: ["agent.ephemeral_id", "ecs.version"]
+          ignore_missing: true
+
+    output.elasticsearch:
+      hosts: ["https://elasticsearch-es-http.elastic.svc:9200"]
+      username: "elastic"
+      password: "${ES_PASSWORD}"
+      ssl.certificate_authorities: ["/certs/ca.crt"]
+      index: "logs-k8s_audit-%{+yyyy.MM.dd}"
+
+    logging.level: info
+    logging.to_stderr: true
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: k8s-audit-shipper
+  namespace: elastic
+  labels:
+    app: k8s-audit-shipper
+spec:
+  selector:
+    matchLabels:
+      app: k8s-audit-shipper
+  template:
+    metadata:
+      labels:
+        app: k8s-audit-shipper
+    spec:
+      # Control-plane only: that is where the API server writes the audit log.
+      nodeSelector:
+        node-role.kubernetes.io/control-plane: "true"
+      tolerations:
+        - key: CriticalAddonsOnly
+          operator: Equal
+          value: "true"
+          effect: NoExecute
+      securityContext:
+        runAsUser: 0
+      containers:
+        - name: filebeat
+          image: docker.elastic.co/beats/filebeat:9.6.0
+          args: ["-c", "/etc/filebeat.yml", "-e"]
+          env:
+            - name: ES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: elasticsearch-es-elastic-user
+                  key: elastic
+            - name: NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+          resources:
+            requests:
+              memory: 64Mi
+              cpu: 50m
+            limits:
+              memory: 200Mi
+          volumeMounts:
+            - name: config
+              mountPath: /etc/filebeat.yml
+              subPath: filebeat.yml
+              readOnly: true
+            - name: host-logs
+              mountPath: /host-logs
+              readOnly: true
+            - name: es-ca
+              mountPath: /certs
+              readOnly: true
+            - name: data
+              mountPath: /usr/share/filebeat/data
+      volumes:
+        - name: config
+          configMap:
+            name: k8s-audit-shipper-config
+        - name: host-logs
+          hostPath:
+            path: /var/log
+            type: Directory
+        - name: es-ca
+          secret:
+            secretName: elasticsearch-es-http-certs-public
+        - name: data
+          emptyDir: {}
