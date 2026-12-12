@@ -1,5 +1,8 @@
 # Elastic Agent — DaemonSet on every worker, fleet-managed.
 #
+# Recreated to force ECK to mint the enrolment token: ECK generates the fleet
+# config block at Agent creation, so a policyID added later is not picked up.
+#
 # Collects node/container logs and cluster metadata for the Kubernetes
 # integration. Runs as root with read-only host mounts because container
 # logs live on the node filesystem, not inside the pod.
