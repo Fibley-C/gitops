@@ -17,3 +17,12 @@ spec:
     automated:
       prune: true
       selfHeal: true
+  ignoreDifferences:
+    # The application controller adds pre-delete finalizers to child
+    # Applications so it can cascade-prune their resources. They are not
+    # declarable in Git, so without this rule app-of-apps reports a
+    # permanent OutOfSync that selfHeal cannot resolve.
+    - group: argoproj.io
+      kind: Application
+      jsonPointers:
+        - /metadata/finalizers
