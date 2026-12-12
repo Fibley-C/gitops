@@ -84,6 +84,11 @@ spec:
   mode: fleet
   fleetServerRef:
     name: fleet-server
+  # Required to mint the enrolment token: ECK asks Kibana's Fleet API for an
+  # enrollment key. Without it the pod receives FLEET_URL and FLEET_CA but no
+  # FLEET_ENROLLMENT_TOKEN, and exits with "empty access token".
+  kibanaRef:
+    name: kibana
   # No elasticsearchRefs here on purpose: a fleet-managed agent that is not
   # itself a Fleet Server must reach Elasticsearch through Fleet Server, and
   # ECK's validating webhook rejects the combination outright.
