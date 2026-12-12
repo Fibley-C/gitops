@@ -157,10 +157,6 @@ spec:
               - name: varlibdockercontainers
                 mountPath: /hostfs/var/lib/docker/containers
                 readOnly: true
-              # k3s API server audit log (control-plane node only)
-              - name: k3s-audit
-                mountPath: /var/log/k3s-audit
-                readOnly: true
         volumes:
           - name: proc
             hostPath:
@@ -174,7 +170,3 @@ spec:
           - name: varlibdockercontainers
             hostPath:
               path: /var/lib/docker/containers
-          - name: k3s-audit
-            hostPath:
-              path: /var/lib/rancher/k3s/server/logs
-              type: DirectoryOrCreate
