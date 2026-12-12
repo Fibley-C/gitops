@@ -15,7 +15,10 @@ spec:
         - name: kibana
           resources:
             requests:
-              memory: 512Mi
-              cpu: 200m
-            limits:
               memory: 768Mi
+              cpu: 200m
+            # 768Mi was not enough: Kibana 9.x derives its Node heap from the
+            # container limit and aborted with "Ineffective mark-compacts near
+            # heap limit" (exit 134) at ~552MB. 1536Mi gives it a ~1GB heap.
+            limits:
+              memory: 1536Mi
