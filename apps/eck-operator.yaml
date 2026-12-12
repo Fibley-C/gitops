@@ -1,0 +1,29 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: eck-operator
+  namespace: argocd
+  annotations:
+    # Wave 0: must be healthy (CRDs installed) before the Elastic custom
+    # resources in elastic-stack.yaml are applied.
+    argocd.argoproj.io/sync-wave: "0"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  destination:
+    name: in-cluster
+    namespace: elastic-system
+  source:
+    chart: eck-operator
+    repoURL: https://helm.elastic.co
+    targetRevision: 3.6.0
+    helm:
+      parameters:
+        # Chart default limit is 1Gi; bounded to fit 4GB nodes.
+        - name: resources.limits.memory
+          value: 256Mi
+  syncPolicy:
+    automated: {}
+    syncOptions:
+      - CreateNamespace=true

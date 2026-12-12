@@ -1,0 +1,73 @@
+# Elastic SIEM — stage 1: namespace, Elasticsearch, Kibana.
+#
+# Fleet Server and the Elastic Agent DaemonSet are added in a follow-up
+# commit once this is verified green, so a failure is diagnosable rather
+# than tangled across four coupled components.
+#
+# Sized for 2x 4GB arm64 workers: Elasticsearch heap 1g / limit 2Gi keeps
+# the worst case on a node at ~3.7GB of 3.8GB allocatable.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: elastic
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+---
+apiVersion: elasticsearch.k8s.elastic.co/v1
+kind: Elasticsearch
+metadata:
+  name: elasticsearch
+  namespace: elastic
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  version: 9.6.0
+  nodeSets:
+    - name: default
+      count: 1
+      podTemplate:
+        spec:
+          containers:
+            - name: elasticsearch
+              env:
+                - name: ES_JAVA_OPTS
+                  value: -Xms1g -Xmx1g
+              resources:
+                requests:
+                  memory: 1536Mi
+                  cpu: 500m
+                limits:
+                  memory: 2Gi
+      volumeClaimTemplates:
+        - metadata:
+            name: elasticsearch-data
+          spec:
+            accessModes:
+              - ReadWriteOnce
+            storageClassName: longhorn-1replica
+            resources:
+              requests:
+                storage: 10Gi
+---
+apiVersion: kibana.k8s.elastic.co/v1
+kind: Kibana
+metadata:
+  name: kibana
+  namespace: elastic
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  version: 9.6.0
+  count: 1
+  elasticsearchRef:
+    name: elasticsearch
+  podTemplate:
+    spec:
+      containers:
+        - name: kibana
+          resources:
+            requests:
+              memory: 512Mi
+              cpu: 200m
+            limits:
+              memory: 768Mi

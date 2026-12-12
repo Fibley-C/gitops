@@ -1,0 +1,24 @@
+# Single-replica Longhorn class for Elasticsearch data.
+#
+# The default `longhorn` StorageClass requests numberOfReplicas=3, but this
+# cluster has only two Longhorn nodes, so any volume on it is permanently
+# degraded. Elasticsearch also manages its own durability, so Longhorn
+# replication on top is pure write amplification.
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: longhorn-1replica
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+provisioner: driver.longhorn.io
+allowVolumeExpansion: true
+reclaimPolicy: Delete
+volumeBindingMode: Immediate
+parameters:
+  numberOfReplicas: "1"
+  staleReplicaTimeout: "30"
+  fromBackup: ""
+  fsType: "ext4"
+  dataEngine: "v1"
+  disableRevisionCounter: "true"
+  unmapMarkSnapChainRemoved: "ignored"
