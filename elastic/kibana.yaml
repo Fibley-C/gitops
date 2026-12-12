@@ -9,6 +9,14 @@ spec:
   count: 1
   elasticsearchRef:
     name: elasticsearch
+  http:
+    tls:
+      # Traefik terminates TLS at the ingress using the cert-manager CA.
+      # Kibana serving plain HTTP on 5601 keeps the ingress simple: no
+      # ServersTransport + insecureSkipVerify needed to reach a pod that
+      # presents a self-signed cert.
+      selfSignedCertificate:
+        disabled: true
   podTemplate:
     spec:
       containers:

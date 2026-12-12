@@ -1,0 +1,26 @@
+# Fleet Server — the control plane agents enrol against and receive
+# policy from. ECK provisions its TLS cert and enrolment tokens, and
+# injects the CA into any Agent that references it by name.
+apiVersion: agent.k8s.elastic.co/v1alpha1
+kind: Agent
+metadata:
+  name: fleet-server
+  namespace: elastic
+spec:
+  version: 9.6.0
+  mode: fleet
+  fleetServerEnabled: true
+  elasticsearchRefs:
+    - name: elasticsearch
+  deployment:
+    replicas: 1
+    podTemplate:
+      spec:
+        containers:
+          - name: agent
+            resources:
+              requests:
+                memory: 256Mi
+                cpu: 100m
+              limits:
+                memory: 512Mi
