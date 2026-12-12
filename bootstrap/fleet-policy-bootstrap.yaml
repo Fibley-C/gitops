@@ -22,6 +22,8 @@ spec:
               value: http://kibana-kb-http:5601
             - name: POLICY_ID
               value: eck-fleet-server
+            - name: AGENT_POLICY_ID
+              value: eck-agent
           command:
             - sh
             - -c
@@ -38,6 +40,15 @@ spec:
               echo "    http=$code"
               if [ "$code" = "409" ]; then echo "    (already exists)"; fi
               head -c 300 /tmp/pol.json; echo
+
+              echo "=== 1b. create data-collection agent policy id=$AGENT_POLICY_ID"
+              code=$(curl -s -o /tmp/pol2.json -w '%{http_code}' -u "$AUTH" \
+                -H 'kbn-xsrf: true' -H 'Content-Type: application/json' \
+                -X POST "$KIBANA/api/fleet/agent_policies" \
+                -d "{\"id\":\"$AGENT_POLICY_ID\",\"name\":\"$AGENT_POLICY_ID\",\"namespace\":\"default\",\"description\":\"Cluster telemetry policy managed via GitOps\"}")
+              echo "    http=$code"
+              if [ "$code" = "409" ]; then echo "    (already exists)"; fi
+              head -c 200 /tmp/pol2.json; echo
 
               echo "=== 2. discover fleet_server package version"
               pcode=$(curl -s -o /tmp/pkg.json -w '%{http_code}' -u "$AUTH" \

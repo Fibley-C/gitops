@@ -84,6 +84,12 @@ spec:
   # No elasticsearchRefs here on purpose: a fleet-managed agent that is not
   # itself a Fleet Server must reach Elasticsearch through Fleet Server, and
   # ECK's validating webhook rejects the combination outright.
+  #
+  # Enrols into the cluster-telemetry policy created by
+  # bootstrap/fleet-policy-bootstrap.yaml. ECK mints the enrolment token for
+  # this policy; with policyID empty it emits a config containing only
+  # `fleet.enabled: true` and the agent dies with "empty access token".
+  policyID: eck-agent
   serviceAccountName: elastic-agent
   daemonSet:
     podTemplate:
