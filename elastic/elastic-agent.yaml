@@ -128,6 +128,13 @@ spec:
               - name: varlog
                 mountPath: /hostfs/var/log
                 readOnly: true
+              # The Kubernetes integration's filestream inputs use the default
+              # path /var/log/containers/*.log, so the host log directory also
+              # needs to exist there. Mounted at both paths from the same
+              # volume; /hostfs is for the metrics datasets, this is for logs.
+              - name: varlog
+                mountPath: /var/log
+                readOnly: true
               - name: varlibdockercontainers
                 mountPath: /hostfs/var/lib/docker/containers
                 readOnly: true

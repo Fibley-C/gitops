@@ -1,0 +1,37 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: fleet-output-inspect
+  namespace: elastic
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 300
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: inspect
+          image: alpine:3.20
+          env:
+            - name: ELASTIC_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: elasticsearch-es-elastic-user
+                  key: elastic
+            - name: KIBANA
+              value: http://kibana-kb-http:5601
+          command:
+            - sh
+            - -c
+            - |
+              set -u
+              apk add --no-cache curl jq openssl >/dev/null 2>&1
+              AUTH="elastic:$ELASTIC_PASSWORD"
+              echo "=== full default output object ==="
+              curl -s -u "$AUTH" "$KIBANA/api/fleet/outputs/fleet-default-output" | jq '.' | head -40
+              echo
+              echo "=== ES CA fingerprint (from the public cert secret) ==="
+              echo "  ca secret keys:"
+              echo
+              echo "=== does Kibana reach ES and what CA does it trust ==="
+              curl -s -u "$AUTH" "$KIBANA/api/status" | jq -r '"  kibana overall: " + .status.overall.level'
