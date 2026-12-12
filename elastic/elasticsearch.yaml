@@ -1,0 +1,40 @@
+# Elasticsearch — single node, sized for a 4GB arm64 worker.
+#
+# heap 1g with a 2Gi container limit is the standard 1:2 heap:limit ratio and
+# keeps the worst case on a node at ~3.7GB of 3.8GB allocatable.
+#
+# ECK manages TLS, credentials and cluster bootstrap; do not set
+# discovery.type=single-node, which breaks scaling later.
+apiVersion: elasticsearch.k8s.elastic.co/v1
+kind: Elasticsearch
+metadata:
+  name: elasticsearch
+  namespace: elastic
+spec:
+  version: 9.6.0
+  nodeSets:
+    - name: default
+      count: 1
+      podTemplate:
+        spec:
+          containers:
+            - name: elasticsearch
+              env:
+                - name: ES_JAVA_OPTS
+                  value: -Xms1g -Xmx1g
+              resources:
+                requests:
+                  memory: 1536Mi
+                  cpu: 500m
+                limits:
+                  memory: 2Gi
+      volumeClaimTemplates:
+        - metadata:
+            name: elasticsearch-data
+          spec:
+            accessModes:
+              - ReadWriteOnce
+            storageClassName: longhorn-1replica
+            resources:
+              requests:
+                storage: 10Gi
