@@ -103,6 +103,11 @@ spec:
     podTemplate:
       spec:
         serviceAccountName: elastic-agent
+        # ECK does not automount the SA token by default. The Kubernetes
+        # integration's metadata/k8sattributes enrichment needs it and fails
+        # with "failed to read token file /var/run/secrets/kubernetes.io/...",
+        # which silently drops container logs.
+        automountServiceAccountToken: true
         securityContext:
           runAsUser: 0
         containers:
