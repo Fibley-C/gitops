@@ -81,8 +81,9 @@ spec:
   mode: fleet
   fleetServerRef:
     name: fleet-server
-  elasticsearchRefs:
-    - name: elasticsearch
+  # No elasticsearchRefs here on purpose: a fleet-managed agent that is not
+  # itself a Fleet Server must reach Elasticsearch through Fleet Server, and
+  # ECK's validating webhook rejects the combination outright.
   serviceAccountName: elastic-agent
   daemonSet:
     podTemplate:
