@@ -10,7 +10,7 @@ spec:
   source:
     path: apps
     repoURL: https://github.com/Fibley-C/gitops
-    targetRevision: HEAD
+    targetRevision: main
   syncPolicy:
     automated:
       prune: true
