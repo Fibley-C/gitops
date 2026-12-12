@@ -42,6 +42,11 @@ data:
       ssl.certificate_authorities: ["/certs/ca.crt"]
       index: "logs-k8s_audit-%{+yyyy.MM.dd}"
 
+    # Required when overriding index; ILM off for this simple daily index.
+    setup.template.name: "logs-k8s_audit"
+    setup.template.pattern: "logs-k8s_audit-*"
+    setup.ilm.enabled: false
+
     logging.level: info
     logging.to_stderr: true
 ---
