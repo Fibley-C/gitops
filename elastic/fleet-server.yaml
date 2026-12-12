@@ -30,6 +30,18 @@ spec:
     replicas: 1
     podTemplate:
       spec:
+        # Elasticsearch already occupies node1's headroom (~994Mi free vs
+        # node2's ~1264Mi). Fleet Server is the one component where pinning
+        # genuinely earns its place.
+        affinity:
+          nodeAffinity:
+            requiredDuringSchedulingIgnoredDuringExecution:
+              nodeSelectorTerms:
+                - matchExpressions:
+                    - key: kubernetes.io/hostname
+                      operator: In
+                      values:
+                        - k3s-node2
         containers:
           - name: agent
             resources:
