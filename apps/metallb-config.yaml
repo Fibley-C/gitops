@@ -1,0 +1,27 @@
+# MetalLB configuration.
+#
+# These CRs are not part of the MetalLB Helm chart, so they are managed here
+# by app-of-apps. sync-wave 1 keeps them behind the metallb Application so the
+# CRDs are present on a fresh cluster before these are applied.
+apiVersion: metallb.io/v1beta1
+kind: IPAddressPool
+metadata:
+  name: default-pool
+  namespace: metallb-system
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  addresses:
+    - 192.168.1.40-192.168.1.61
+  autoAssign: true
+---
+apiVersion: metallb.io/v1beta1
+kind: L2Advertisement
+metadata:
+  name: default
+  namespace: metallb-system
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  ipAddressPools:
+    - default-pool
