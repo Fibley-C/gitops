@@ -1,6 +1,10 @@
 # Fleet Server — the control plane agents enrol against and receive
 # policy from. ECK provisions its TLS cert and enrolment tokens, and
 # injects the CA into any Agent that references it by name.
+#
+# Recreated deliberately after adding kibanaRef: ECK bootstraps the
+# Fleet Server policy only at Agent creation, so the reference had to be
+# present before the CR was first created.
 apiVersion: agent.k8s.elastic.co/v1alpha1
 kind: Agent
 metadata:
