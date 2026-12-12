@@ -22,6 +22,10 @@ spec:
     name: kibana
   elasticsearchRefs:
     - name: elasticsearch
+  # ECK does not invent a policy name. With policyID empty it reconciles with
+  # "no matching agent policy found" and never enrols. This ID is the one
+  # ECK's own Fleet Server quickstart uses.
+  policyID: eck-fleet-server
   deployment:
     replicas: 1
     podTemplate:
