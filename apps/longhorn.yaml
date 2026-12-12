@@ -18,6 +18,12 @@ spec:
       parameters:
         - name: defaultSettings.defaultReplicaCount
           value: "2"
+        # The default StorageClass was still requesting 3 replicas, which a
+        # 2-node Longhorn cluster can never satisfy - every volume on it was
+        # permanently degraded. Existing volumes are unaffected; this applies
+        # to the class definition for future PVCs.
+        - name: persistence.defaultClassReplicaCount
+          value: "2"
         - name: preUpgradeChecker.jobEnabled
           value: "false"
         - name: service.ui.type
