@@ -79,7 +79,7 @@ spec:
       containers:
         - name: filebeat
           image: docker.elastic.co/beats/filebeat:9.6.0
-          args: ["-c", "/etc/filebeat.yml", "-e"]
+          args: ["-c", "/usr/share/filebeat/filebeat.yml", "-e"]
           env:
             - name: ES_PASSWORD
               valueFrom:
@@ -98,7 +98,7 @@ spec:
               memory: 200Mi
           volumeMounts:
             - name: config
-              mountPath: /etc/filebeat.yml
+              mountPath: /usr/share/filebeat/filebeat.yml
               subPath: filebeat.yml
               readOnly: true
             - name: host-logs
