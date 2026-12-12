@@ -28,6 +28,12 @@ rules:
   - apiGroups: [""]
     resources: ["services", "configmaps"]
     verbs: ["get", "watch", "list"]
+  # Required for the kubernetes.system / .volume / .pod metricsets: they read
+  # the kubelet summary API. Without these the agent logs a steady stream of
+  # "403 Forbidden" and those datasets stay empty.
+  - apiGroups: [""]
+    resources: ["nodes/stats", "nodes/metrics", "nodes/proxy"]
+    verbs: ["get"]
   - apiGroups: ["apps"]
     resources: ["deployments", "replicasets", "statefulsets", "daemonsets"]
     verbs: ["get", "watch", "list"]
