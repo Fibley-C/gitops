@@ -27,7 +27,9 @@ data:
         fields:
           data_stream:
             type: logs
-            dataset: k8s_audit
+            # Must match what Elastic's prebuilt Kubernetes detection rules
+            # query: logs-kubernetes.audit_logs-*
+            dataset: kubernetes.audit_logs
             namespace: default
           event:
             module: k8s_audit
@@ -42,12 +44,8 @@ data:
       username: "elastic"
       password: "${ES_PASSWORD}"
       ssl.certificate_authorities: ["/certs/ca.crt"]
-      index: "logs-k8s_audit-%{+yyyy.MM.dd}"
-
-    # Required when overriding index; ILM off for this simple daily index.
-    setup.template.name: "logs-k8s_audit"
-    setup.template.pattern: "logs-k8s_audit-*"
-    setup.ilm.enabled: false
+      # No index override: the data_stream fields above route events into
+      # logs-kubernetes.audit_logs-* which is what the prebuilt rules expect.
 
     logging.level: info
     logging.to_stderr: true
