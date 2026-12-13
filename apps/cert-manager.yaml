@@ -15,6 +15,18 @@ spec:
     repoURL: https://charts.jetstack.io
     targetRevision: v1.21.3
     helm:
+      valuesObject:
+        resources:
+          requests: { cpu: 50m, memory: 64Mi }
+          limits: { memory: 192Mi }
+        webhook:
+          resources:
+            requests: { cpu: 20m, memory: 32Mi }
+            limits: { memory: 128Mi }
+        cainjector:
+          resources:
+            requests: { cpu: 20m, memory: 64Mi }
+            limits: { memory: 192Mi }
       parameters:
         - name: installCRDs
           value: "true"

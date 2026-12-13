@@ -1,7 +1,7 @@
 # Elasticsearch — single node, sized for a 4GB arm64 worker.
 #
-# heap 1g with a 2Gi container limit is the standard 1:2 heap:limit ratio and
-# keeps the worst case on a node at ~3.7GB of 3.8GB allocatable.
+# heap 768m with a 1536Mi limit keeps the 1:2 heap:limit ratio while cutting
+# the worst case on a 3.8GB node by ~460MB. Tight nodes were OOMing at 1g.
 #
 # ECK manages TLS, credentials and cluster bootstrap; do not set
 # discovery.type=single-node, which breaks scaling later.
@@ -21,13 +21,13 @@ spec:
             - name: elasticsearch
               env:
                 - name: ES_JAVA_OPTS
-                  value: -Xms1g -Xmx1g
+                  value: -Xms768m -Xmx768m
               resources:
                 requests:
-                  memory: 1536Mi
+                  memory: 1280Mi
                   cpu: 500m
                 limits:
-                  memory: 2Gi
+                  memory: 1536Mi
       volumeClaimTemplates:
         - metadata:
             name: elasticsearch-data
