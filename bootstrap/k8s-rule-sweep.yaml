@@ -1,0 +1,64 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: k8s-rule-sweep
+  namespace: elastic
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 600
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: sweep
+          image: alpine:3.20
+          env:
+            - name: ELASTIC_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: elasticsearch-es-elastic-user
+                  key: elastic
+          volumeMounts:
+            - name: es-ca
+              mountPath: /certs
+              readOnly: true
+          command: ["sh","-c"]
+          args:
+            - |
+              apk add --no-cache curl jq >/dev/null 2>&1
+              ES=https://elasticsearch-es-http.elastic.svc:9200; A="elastic:$ELASTIC_PASSWORD"
+              curl -s -u "$A" --cacert /certs/ca.crt -H 'Content-Type: application/json' \
+                "$ES/.kibana_alerting_cases_*/_search?size=2500" \
+                -d '{"query":{"exists":{"field":"alert.params"}},"_source":["alert.name","alert.tags","alert.enabled","alert.params.severity","alert.params.index","alert.params.query"]}' > /tmp/all.json
+              echo "  rules total: $(jq '.hits.total.value' /tmp/all.json)"
+
+              echo
+              echo "  === rules whose patterns hit our audit index ==="
+              jq -r '
+                [ .hits.hits[]._source.alert
+                  | select(.params != null)
+                  | . as $a
+                  | ( ((.params.index // []) + (([.params.query // ""] | map(select(.!="")) | map([scan("(?i)FROM\\s+([A-Za-z0-9_.*-]+)")] | flatten)))) | map(select(.!=null)) ) as $pats
+                  | select(($pats | length) > 0)
+                  | select([$pats[] | select(startswith("logs-kubernetes.audit_logs"))] | length > 0)
+                  | {name: $a.name, sev: $a.params.severity, enabled: ($a.enabled // false)} ]
+                | "  matched: \(length)  enabled: \([.[]|select(.enabled)]|length)  disabled: \([.[]|select(.enabled|not)]|length)",
+                  ([.[] | select(.enabled|not)] | if length>0 then "  --- DISABLED but data-compatible ---", (.[] | "    [\(.sev)] \(.name)") else "  (none disabled)" end)
+              ' /tmp/all.json 2>/dev/null | head -20
+
+              echo
+              echo "  === k8s-named rules pointing at datasets we do NOT collect ==="
+              jq -r '
+                [ .hits.hits[]._source.alert
+                  | select(.params != null)
+                  | select((.name // "") | test("kubernetes|kube";"i"))
+                  | {name, sev: .params.severity, enabled: (.enabled // false),
+                     idx: ((.params.index // []) | map(select(test("logs-kubernetes.audit_logs")|not)))} ]
+                | [.[] | select(.idx|length>0)]
+                | "  count: \(length)  (enabled among them: \([.[]|select(.enabled)]|length))",
+                  (.[] | select(.enabled) | "    ENABLED-but-unsupported [\(.sev)] \(.name[0:52])")
+              ' /tmp/all.json 2>/dev/null | head -12
+      volumes:
+        - name: es-ca
+          secret:
+            secretName: elasticsearch-es-http-certs-public

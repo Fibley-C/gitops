@@ -1,0 +1,78 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: retest-6
+  namespace: elastic
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 600
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: t
+          image: alpine:3.20
+          env:
+            - name: ELASTIC_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: elasticsearch-es-elastic-user
+                  key: elastic
+          volumeMounts:
+            - name: es-ca
+              mountPath: /certs
+              readOnly: true
+          command: ["sh","-c"]
+          args:
+            - |
+              apk add --no-cache curl jq python3 >/dev/null 2>&1
+              cat > /tmp/t.py <<'PYEOF'
+              import json, os, ssl, base64, urllib.request, urllib.error
+
+              ES="https://elasticsearch-es-http.elastic.svc:9200"
+              K="http://kibana-kb-http:5601"
+              PW=os.environ["ELASTIC_PASSWORD"]
+              CTX=ssl.create_default_context(cafile="/certs/ca.crt")
+              B="Basic "+base64.b64encode(f"elastic:{PW}".encode()).decode()
+
+              def call(url, body=None, ctx=CTX, kibana=False):
+                  h={"Content-Type":"application/json","Authorization":B}
+                  if kibana: h["kbn-xsrf"]="true"
+                  d=json.dumps(body).encode() if body is not None else None
+                  r=urllib.request.Request(url, data=d, method="POST" if d else "GET", headers=h)
+                  try:
+                      return json.load(urllib.request.urlopen(r, context=ctx, timeout=120))
+                  except urllib.error.HTTPError as e:
+                      return {"__err": e.read().decode()[:300]}
+
+              names=["Kubernetes Creation or Modification of Sensitive Role",
+                     "Kubernetes Secret or ConfigMap Access via Azure Arc Proxy",
+                     "Service Account Token or Certificate Access Followed by Kubernetes API Request",
+                     "Direct Interactive Kubernetes API Request by Unusual Utilities",
+                     "Direct Interactive Kubernetes API Request by Common Utilities",
+                     "Forbidden Direct Interactive Kubernetes API Request"]
+
+              from urllib.parse import quote
+              flt=quote("alert.attributes.enabled: false")
+              rules=call(K+"/api/detection_engine/rules/_find?per_page=200&filter="+flt, ctx=None)["data"]
+              byname={r["name"]: r for r in rules}
+
+              for n in names:
+                  r=byname.get(n)
+                  if not r:
+                      print(f"  ?? not found: {n}"); continue
+                  q=r.get("query")
+                  if not q:
+                      print(f"  -- not ES|QL ({r.get('type')}): {n[0:55]}"); continue
+                  res=call(ES+"/_query?format=json", {"query": q})
+                  if "__err" in res or "error" in res:
+                      msg=json.dumps(res)[:150]
+                      print(f"  FAIL  {n[0:55]}  -> {msg}")
+                  else:
+                      print(f"  OK    {n[0:55]}  (rows={res.get('rows_emitted',0)})")
+              PYEOF
+              python3 /tmp/t.py
+      volumes:
+        - name: es-ca
+          secret:
+            secretName: elasticsearch-es-http-certs-public
