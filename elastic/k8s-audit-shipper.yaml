@@ -44,6 +44,9 @@ data:
       # get to own the mapping so variable-shaped fields can be flattened.
       index: "logs-kubernetes.audit_logs-default"
       allow_older_versions: true
+      # Rewrites annotation keys (authorization.k8s.io/decision ->
+      # authorization_k8s_io/decision) so ES|QL rules can address them.
+      pipeline: "k8s-audit-normalize"
 
     setup.template.enabled: false
     setup.ilm.enabled: false

@@ -1,0 +1,100 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: audit-normalize
+  namespace: elastic
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 300
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: n
+          image: alpine:3.20
+          env:
+            - name: ELASTIC_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: elasticsearch-es-elastic-user
+                  key: elastic
+          volumeMounts:
+            - name: es-ca
+              mountPath: /certs
+              readOnly: true
+          command: ["sh","-c"]
+          args:
+            - |
+              apk add --no-cache curl jq >/dev/null 2>&1
+              ES=https://elasticsearch-es-http.elastic.svc:9200; A="elastic:$ELASTIC_PASSWORD"
+              echo "=== ingest pipeline: normalize annotation keys ==="
+              cat > /tmp/p.json <<'JSON'
+              {
+                "description": "Rewrite annotation keys so ES|QL can address them (Elastic rules use authorization_k8s_io/decision etc.)",
+                "processors": [
+                  {
+                    "script": {
+                      "lang": "painless",
+                      "if": "ctx.kubernetes?.audit?.annotations != null",
+                      "source": "def ann = ctx.kubernetes.audit.annotations; def out = new HashMap(); for (def e : ann.entrySet()) { out.put(e.getKey().replace('.', '_'), e.getValue()); } ctx.kubernetes.audit.annotations = out;"
+                    }
+                  }
+                ]
+              }
+              JSON
+              curl -s -u "$A" --cacert /certs/ca.crt -H 'Content-Type: application/json' \
+                -X PUT "$ES/_ingest/pipeline/k8s-audit-normalize" -d @/tmp/p.json | head -c 120; echo
+
+              echo "=== template: annotations becomes a real object ==="
+              cat > /tmp/t.json <<'JSON'
+              {
+                "index_patterns": ["logs-kubernetes.audit_logs-*"],
+                "priority": 300,
+                "template": {
+                  "mappings": {
+                    "properties": {
+                      "kubernetes": {
+                        "properties": {
+                          "audit": {
+                            "properties": {
+                              "requestObject":  { "type": "flattened" },
+                              "responseObject": { "type": "flattened" },
+                              "annotations":    { "type": "object", "dynamic": true },
+                              "sourceIPs":      { "type": "ip" },
+                              "userAgent":      { "type": "keyword" },
+                              "user": {
+                                "properties": {
+                                  "username": { "type": "keyword" },
+                                  "groups":   { "type": "keyword" }
+                                }
+                              },
+                              "objectRef": {
+                                "properties": {
+                                  "resource":    { "type": "keyword" },
+                                  "namespace":   { "type": "keyword" },
+                                  "name":        { "type": "keyword" },
+                                  "apiGroup":    { "type": "keyword" },
+                                  "apiVersion":  { "type": "keyword" },
+                                  "subresource": { "type": "keyword" }
+                                }
+                              },
+                              "verb":  { "type": "keyword" },
+                              "stage": { "type": "keyword" }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+              JSON
+              curl -s -u "$A" --cacert /certs/ca.crt -H 'Content-Type: application/json' \
+                -X PUT "$ES/_index_template/logs-kubernetes.audit_logs-custom" -d @/tmp/t.json | head -c 120; echo
+
+              echo "=== recreate the index so the new mapping applies ==="
+              curl -s -u "$A" --cacert /certs/ca.crt -X DELETE "$ES/logs-kubernetes.audit_logs-default" | head -c 100; echo
+      volumes:
+        - name: es-ca
+          secret:
+            secretName: elasticsearch-es-http-certs-public
