@@ -1,0 +1,41 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: annot-verify
+  namespace: elastic
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 300
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: v
+          image: alpine:3.20
+          env:
+            - name: ELASTIC_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: elasticsearch-es-elastic-user
+                  key: elastic
+          volumeMounts:
+            - name: es-ca
+              mountPath: /certs
+              readOnly: true
+          command: ["sh","-c"]
+          args:
+            - |
+              apk add --no-cache curl jq >/dev/null 2>&1
+              ES=https://elasticsearch-es-http.elastic.svc:9200; A="elastic:$ELASTIC_PASSWORD"
+              echo "  docs: $(curl -s -u "$A" --cacert /certs/ca.crt "$ES/logs-kubernetes.audit_logs-*/_count" | jq -r '.count')"
+              echo "  annotation keys present (sample doc):"
+              curl -s -u "$A" --cacert /certs/ca.crt -H 'Content-Type: application/json' \
+                "$ES/logs-kubernetes.audit_logs-*/_search?size=1" -d '{"query":{"exists":{"field":"kubernetes.audit.annotations"}}}' \
+                | jq -r '.hits.hits[0]._source.kubernetes.audit.annotations | keys[]' 2>/dev/null | head -6 | sed 's/^/    /'
+              echo "  --- ES|QL: the exact column the rule needs ---"
+              jq -Rn --arg q 'from logs-kubernetes.audit_logs-* | where `kubernetes.audit.annotations.authorization_k8s_io/decision` is not null | stats count()' '{query:$q}' > /tmp/q.json
+              curl -s -u "$A" --cacert /certs/ca.crt -H 'Content-Type: application/json' -X POST "$ES/_query?format=json" -d @/tmp/q.json | head -c 300
+      volumes:
+        - name: es-ca
+          secret:
+            secretName: elasticsearch-es-http-certs-public

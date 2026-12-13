@@ -1,0 +1,136 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: audit-ecs
+  namespace: elastic
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 300
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: ecs
+          image: alpine:3.20
+          env:
+            - name: ELASTIC_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: elasticsearch-es-elastic-user
+                  key: elastic
+          volumeMounts:
+            - name: es-ca
+              mountPath: /certs
+              readOnly: true
+          command: ["sh","-c"]
+          args:
+            - |
+              apk add --no-cache curl jq >/dev/null 2>&1
+              ES=https://elasticsearch-es-http.elastic.svc:9200; A="elastic:$ELASTIC_PASSWORD"
+
+              echo "=== pipeline: normalize annotations + populate ECS fields ==="
+              cat > /tmp/p.json <<'JSON'
+              {
+                "description": "Normalize k8s audit annotations and populate the ECS fields Elastic detection rules query",
+                "processors": [
+                  {
+                    "script": {
+                      "lang": "painless",
+                      "if": "ctx.kubernetes?.audit?.annotations != null",
+                      "source": "def ann = ctx.kubernetes.audit.annotations; def out = new HashMap(); for (def e : ann.entrySet()) { out.put(e.getKey().replace('.', '_'), e.getValue()); } ctx.kubernetes.audit.annotations = out;"
+                    }
+                  },
+                  { "set": { "field": "source.ip", "value": "{{kubernetes.audit.sourceIPs.0}}", "ignore_failure": true, "if": "ctx.kubernetes?.audit?.sourceIPs != null && ctx.kubernetes.audit.sourceIPs.size() > 0" } },
+                  { "set": { "field": "user.name", "value": "{{kubernetes.audit.user.username}}", "ignore_failure": true, "if": "ctx.kubernetes?.audit?.user?.username != null" } },
+                  { "set": { "field": "user_agent.original", "value": "{{kubernetes.audit.userAgent}}", "ignore_failure": true, "if": "ctx.kubernetes?.audit?.userAgent != null" } },
+                  { "set": { "field": "event.action", "value": "{{kubernetes.audit.verb}}", "ignore_failure": true, "if": "ctx.kubernetes?.audit?.verb != null" } },
+                  { "set": { "field": "event.outcome", "value": "success", "ignore_failure": true, "if": "ctx.kubernetes?.audit?.responseStatus == null || ctx.kubernetes.audit.responseStatus.status == null" } },
+                  { "set": { "field": "event.dataset", "value": "kubernetes.audit_logs" } },
+                  { "set": { "field": "data_stream.type", "value": "logs" } },
+                  { "set": { "field": "data_stream.dataset", "value": "kubernetes.audit_logs" } },
+                  { "set": { "field": "data_stream.namespace", "value": "default" } }
+                ]
+              }
+              JSON
+              curl -s -u "$A" --cacert /certs/ca.crt -H 'Content-Type: application/json' \
+                -X PUT "$ES/_ingest/pipeline/k8s-audit-normalize" -d @/tmp/p.json | head -c 120; echo
+
+              echo "=== template: add the ECS fields the rules need ==="
+              cat > /tmp/t.json <<'JSON'
+              {
+                "index_patterns": ["logs-kubernetes.audit_logs-*"],
+                "priority": 300,
+                "template": {
+                  "mappings": {
+                    "properties": {
+                      "@timestamp": { "type": "date" },
+                      "message":    { "type": "text" },
+                      "data_stream": {
+                        "properties": {
+                          "type":      { "type": "keyword" },
+                          "dataset":   { "type": "keyword" },
+                          "namespace": { "type": "keyword" }
+                        }
+                      },
+                      "source":     { "properties": { "ip": { "type": "ip" } } },
+                      "user":       { "properties": { "name": { "type": "keyword" } } },
+                      "user_agent": { "properties": { "original": { "type": "keyword" } } },
+                      "host":       { "properties": { "name": { "type": "keyword" } } },
+                      "event": {
+                        "properties": {
+                          "action":   { "type": "keyword" },
+                          "outcome":  { "type": "keyword" },
+                          "category": { "type": "keyword" },
+                          "type":     { "type": "keyword" },
+                          "dataset":  { "type": "keyword" },
+                          "module":   { "type": "keyword" },
+                          "kind":     { "type": "keyword" }
+                        }
+                      },
+                      "kubernetes": {
+                        "properties": {
+                          "audit": {
+                            "properties": {
+                              "requestObject":  { "type": "flattened" },
+                              "responseObject": { "type": "flattened" },
+                              "annotations":    { "type": "object", "dynamic": true },
+                              "sourceIPs":      { "type": "ip" },
+                              "userAgent":      { "type": "keyword" },
+                              "user": {
+                                "properties": {
+                                  "username": { "type": "keyword" },
+                                  "uid":      { "type": "keyword" },
+                                  "groups":   { "type": "keyword" }
+                                }
+                              },
+                              "objectRef": {
+                                "properties": {
+                                  "resource":    { "type": "keyword" },
+                                  "namespace":   { "type": "keyword" },
+                                  "name":        { "type": "keyword" },
+                                  "apiGroup":    { "type": "keyword" },
+                                  "apiVersion":  { "type": "keyword" },
+                                  "subresource": { "type": "keyword" }
+                                }
+                              },
+                              "verb":      { "type": "keyword" },
+                              "stage":     { "type": "keyword" },
+                              "requestURI":{ "type": "keyword" }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+              JSON
+              curl -s -u "$A" --cacert /certs/ca.crt -H 'Content-Type: application/json' \
+                -X PUT "$ES/_index_template/logs-kubernetes.audit_logs-custom" -d @/tmp/t.json | head -c 120; echo
+
+              echo "=== recreate index ==="
+              curl -s -u "$A" --cacert /certs/ca.crt -X DELETE "$ES/logs-kubernetes.audit_logs-default" | head -c 100; echo
+      volumes:
+        - name: es-ca
+          secret:
+            secretName: elasticsearch-es-http-certs-public
