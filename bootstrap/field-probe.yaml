@@ -1,0 +1,51 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: field-probe
+  namespace: elastic
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 400
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: fp
+          image: alpine:3.20
+          env:
+            - name: ELASTIC_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: elasticsearch-es-elastic-user
+                  key: elastic
+          volumeMounts:
+            - name: es-ca
+              mountPath: /certs
+              readOnly: true
+          command: ["sh","-c"]
+          args:
+            - |
+              apk add --no-cache curl jq >/dev/null 2>&1
+              ES=https://elasticsearch-es-http.elastic.svc:9200; A="elastic:$ELASTIC_PASSWORD"
+              q() { jq -Rn --arg q "$1" '{query:$q}' > /tmp/q.json
+                    curl -s -u "$A" --cacert /certs/ca.crt -H 'Content-Type: application/json' -X POST "$ES/_query?format=json" -d @/tmp/q.json; }
+
+              echo "  --- clusterrolebinding creates: what requestObject do we have? ---"
+              q 'from logs-kubernetes.audit_logs-* | where kubernetes.audit.objectRef.resource == "clusterrolebindings" and kubernetes.audit.verb == "create" | keep kubernetes.audit.level, user.name, kubernetes.audit.requestObject.roleRef.name | limit 5' \
+                | jq -r '.values[]? | "    level=\(.[0]) user=\(.[1]) roleRef=\(.[2])"'
+
+              echo "  --- does ANY doc have requestObject keyed fields? ---"
+              q 'from logs-kubernetes.audit_logs-* | where kubernetes.audit.requestObject.spec.containers.securityContext.privileged == true | stats count()' \
+                | jq -r '"    privileged pods seen: " + ((.values[0][0] // 0)|tostring)'
+
+              echo "  --- service creates with type NodePort ---"
+              q 'from logs-kubernetes.audit_logs-* | where kubernetes.audit.objectRef.resource == "services" and kubernetes.audit.verb == "create" | keep kubernetes.audit.requestObject.spec.type | limit 5' \
+                | jq -r '.values[]? | "    spec.type=\(.[0])"'
+
+              echo "  --- annotation decision values on our test ns ---"
+              q 'from logs-kubernetes.audit_logs-* | where kubernetes.audit.objectRef.namespace == "k8s-det-test" | stats count() by `kubernetes.audit.annotations.authorization_k8s_io/decision`' \
+                | jq -r '.values[]? | "    decision=\(.[1]) count=\(.[0])"'
+      volumes:
+        - name: es-ca
+          secret:
+            secretName: elasticsearch-es-http-certs-public

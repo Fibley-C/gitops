@@ -1,0 +1,42 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: task-count
+  namespace: elastic
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 400
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: tc
+          image: alpine:3.20
+          env:
+            - name: ELASTIC_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: elasticsearch-es-elastic-user
+                  key: elastic
+          volumeMounts:
+            - name: es-ca
+              mountPath: /certs
+              readOnly: true
+          command: ["sh","-c"]
+          args:
+            - |
+              apk add --no-cache curl jq >/dev/null 2>&1
+              ES=https://elasticsearch-es-http.elastic.svc:9200; A="elastic:$ELASTIC_PASSWORD"
+              echo "  --- task types in .kibana_task_manager ---"
+              curl -s -u "$A" --cacert /certs/ca.crt -H 'Content-Type: application/json' \
+                "$ES/.kibana_task_manager/_search?size=0" \
+                -d '{"aggs":{"t":{"terms":{"field":"task.taskType","size":20}}}}' \
+                | jq -r '.aggregations.t.buckets[]? | "    \(.doc_count)\t\(.key)"' 2>/dev/null
+              echo "  --- alerting tasks specifically ---"
+              curl -s -u "$A" --cacert /certs/ca.crt -H 'Content-Type: application/json' \
+                "$ES/.kibana_task_manager/_count" \
+                -d '{"query":{"prefix":{"task.taskType":"alerting"}}}' | jq -r '"    \(.count)"'
+      volumes:
+        - name: es-ca
+          secret:
+            secretName: elasticsearch-es-http-certs-public

@@ -1,0 +1,42 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: list-k8s-rules
+  namespace: elastic
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 600
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: l
+          image: alpine:3.20
+          env:
+            - name: ELASTIC_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: elasticsearch-es-elastic-user
+                  key: elastic
+          volumeMounts:
+            - name: es-ca
+              mountPath: /certs
+              readOnly: true
+          command: ["sh","-c"]
+          args:
+            - |
+              apk add --no-cache curl jq >/dev/null 2>&1
+              ES=https://elasticsearch-es-http.elastic.svc:9200; A="elastic:$ELASTIC_PASSWORD"
+              curl -s -u "$A" --cacert /certs/ca.crt -H 'Content-Type: application/json' \
+                "$ES/.kibana_alerting_cases_*/_search?size=2500" \
+                -d '{"query":{"exists":{"field":"alert.params"}},"_source":["alert.name","alert.params.severity","alert.params.index","alert.enabled"]}' \
+                | jq -r '
+                  [ .hits.hits[]._source.alert
+                    | select(.enabled == true)
+                    | select(((.params.index // []) | map(select(startswith("logs-kubernetes.audit_logs"))) | length) > 0)
+                    | "\(.params.severity)|\(.name)" ]
+                  | sort | .[]'
+      volumes:
+        - name: es-ca
+          secret:
+            secretName: elasticsearch-es-http-certs-public

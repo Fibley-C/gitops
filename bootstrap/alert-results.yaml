@@ -1,0 +1,45 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: alert-results
+  namespace: elastic
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 600
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: r
+          image: alpine:3.20
+          env:
+            - name: ELASTIC_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: elasticsearch-es-elastic-user
+                  key: elastic
+          volumeMounts:
+            - name: es-ca
+              mountPath: /certs
+              readOnly: true
+          command: ["sh","-c"]
+          args:
+            - |
+              apk add --no-cache curl jq >/dev/null 2>&1
+              ES=https://elasticsearch-es-http.elastic.svc:9200; A="elastic:$ELASTIC_PASSWORD"
+              echo "=== total alerts ==="
+              curl -s -u "$A" --cacert /certs/ca.crt "$ES/.alerts-security.alerts-default-*/_count" | jq -r '"  \(.count)"'
+              echo "=== alerts by rule (last 45 min) ==="
+              curl -s -u "$A" --cacert /certs/ca.crt -H 'Content-Type: application/json' \
+                "$ES/.alerts-security.alerts-default-*/_search?size=0" -d '{
+                  "query":{"range":{"@timestamp":{"gte":"now-45m"}}},
+                  "aggs":{"rules":{"terms":{"field":"kibana.alert.rule.name","size":60}}}
+                }' | jq -r '.aggregations.rules.buckets[]? | "  \(.doc_count)x  \(.key)"'
+              echo "=== sample alert detail ==="
+              curl -s -u "$A" --cacert /certs/ca.crt -H 'Content-Type: application/json' \
+                "$ES/.alerts-security.alerts-default-*/_search?size=3&sort=@timestamp:desc" -d '{}' \
+                | jq -r '.hits.hits[]._source | "  \(.["@timestamp"]) [\(.kibana.alert.severity // "?")] \(.kibana.alert.rule.name // "?") | user=\(.user.name // "-") verb=\(.event.action // "-") obj=\(.kubernetes.audit.objectRef.resource // "-")"'
+      volumes:
+        - name: es-ca
+          secret:
+            secretName: elasticsearch-es-http-certs-public
