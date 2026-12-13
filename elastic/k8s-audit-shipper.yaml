@@ -26,12 +26,6 @@ data:
               add_error_key: true
               overwrite_keys: true
         fields:
-          data_stream:
-            type: logs
-            # Must match what Elastic's prebuilt Kubernetes detection rules
-            # query: logs-kubernetes.audit_logs-*
-            dataset: kubernetes.audit_logs
-            namespace: default
           event:
             module: k8s_audit
 
@@ -45,8 +39,14 @@ data:
       username: "elastic"
       password: "${ES_PASSWORD}"
       ssl.certificate_authorities: ["/certs/ca.crt"]
-      # No index override: the data_stream fields above route events into
-      # logs-kubernetes.audit_logs-* which is what the prebuilt rules expect.
+      # Plain index (not a data stream): the index name still matches the
+      # logs-kubernetes.audit_logs-* pattern the prebuilt rules query, but we
+      # get to own the mapping so variable-shaped fields can be flattened.
+      index: "logs-kubernetes.audit_logs-default"
+      allow_older_versions: true
+
+    setup.template.enabled: false
+    setup.ilm.enabled: false
 
     logging.level: info
     logging.to_stderr: true
