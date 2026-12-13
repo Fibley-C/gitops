@@ -50,6 +50,11 @@ data:
 
     logging.level: info
     logging.to_stderr: true
+    # Temporary: capture the exact indexing error for dropped events
+    logging.event_data.enabled: true
+    logging.event_data.files.path: /tmp/fb-events.ndjson
+    logging.event_data.files.rotate.every_bytes: 10485760
+    logging.event_data.files.rotate.keepfiles: 1
 ---
 apiVersion: apps/v1
 kind: DaemonSet
