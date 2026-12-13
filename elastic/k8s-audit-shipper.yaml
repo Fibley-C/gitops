@@ -18,10 +18,11 @@ data:
         paths:
           - /host-logs/k3s-audit.log
         parsers:
-          # Nest all audit fields under k8s_audit.* so they cannot collide
-          # with ECS field types (e.g. source as object vs string).
+          # Nest under kubernetes.audit.* — that is the field path Elastic's
+          # prebuilt Kubernetes detection rules query (ES|QL:
+          # kubernetes.audit.verb, kubernetes.audit.objectRef.resource, ...).
           - ndjson:
-              target: "k8s_audit"
+              target: "kubernetes.audit"
               add_error_key: true
               overwrite_keys: true
         fields:
