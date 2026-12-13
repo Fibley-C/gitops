@@ -10,7 +10,7 @@ spec:
     spec:
       restartPolicy: Never
       containers:
-        - name: n
+        - name: norm
           image: alpine:3.20
           env:
             - name: ELASTIC_PASSWORD

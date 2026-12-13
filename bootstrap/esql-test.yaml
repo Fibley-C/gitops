@@ -1,0 +1,45 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: esql-test
+  namespace: elastic
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 300
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: q
+          image: alpine:3.20
+          env:
+            - name: ELASTIC_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: elasticsearch-es-elastic-user
+                  key: elastic
+          volumeMounts:
+            - name: es-ca
+              mountPath: /certs
+              readOnly: true
+          command: ["sh","-c"]
+          args:
+            - |
+              apk add --no-cache curl jq >/dev/null 2>&1
+              ES=https://elasticsearch-es-http.elastic.svc:9200
+              K=http://kibana-kb-http:5601
+              A="elastic:$ELASTIC_PASSWORD"
+              ID=$(curl -s -G -u "$A" "$K/api/detection_engine/rules/_find" --data-urlencode 'per_page=50' --data-urlencode 'filter=alert.attributes.enabled: true' \
+                   | jq -r '.data[] | select(.name|test("RBAC Wildcard";"i")) | .id' | head -1)
+              echo "  rule id: $ID"
+              curl -s -u "$A" "$K/api/detection_engine/rules?id=$ID" > /tmp/rule.json
+              Q=$(jq -r '.query' /tmp/rule.json)
+              echo "  query: $(echo "$Q" | tr '\n' ' ' | cut -c1-300)"
+              echo "  --- direct ES|QL run ---"
+              jq -Rn --arg q "$Q" '{query:$q}' > /tmp/q.json
+              curl -s -u "$A" --cacert /certs/ca.crt -H 'Content-Type: application/json' \
+                -X POST "$ES/_query?format=json" -d @/tmp/q.json | head -c 700
+      volumes:
+        - name: es-ca
+          secret:
+            secretName: elasticsearch-es-http-certs-public

@@ -1,0 +1,42 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: audit-verify
+  namespace: elastic
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 300
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: v
+          image: alpine:3.20
+          env:
+            - name: ELASTIC_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: elasticsearch-es-elastic-user
+                  key: elastic
+          volumeMounts:
+            - name: es-ca
+              mountPath: /certs
+              readOnly: true
+          command: ["sh","-c"]
+          args:
+            - |
+              apk add --no-cache curl jq >/dev/null 2>&1
+              ES=https://elasticsearch-es-http.elastic.svc:9200; A="elastic:$ELASTIC_PASSWORD"
+              echo "  docs: $(curl -s -u "$A" --cacert /certs/ca.crt "$ES/logs-kubernetes.audit_logs-*/_count" | jq -r '.count')"
+              echo "  sample (ECS-style paths):"
+              curl -s -u "$A" --cacert /certs/ca.crt -H 'Content-Type: application/json' \
+                "$ES/logs-kubernetes.audit_logs-*/_search?size=1&sort=@timestamp:desc" -d '{}' \
+                | jq -r '.hits.hits[0]._source | "    verb=\(.kubernetes.audit.verb // "?")  user=\(.kubernetes.audit.user.username // "?")  resource=\(.kubernetes.audit.objectRef.resource // "?")  ns=\(.kubernetes.audit.objectRef.namespace // "?")"'
+              echo "  ES|QL smoke test (same shape the rules use):"
+              curl -s -u "$A" --cacert /certs/ca.crt -H 'Content-Type: application/json' \
+                "$ES/_query?format=json" -d '{"query":"from logs-kubernetes.audit_logs-* | where kubernetes.audit.verb in (\"create\",\"update\",\"patch\",\"delete\") | stats count() by kubernetes.audit.objectRef.resource | limit 5"}' \
+                | jq -r '.values[]? | "    \(.[1]): \(.[0])"'
+      volumes:
+        - name: es-ca
+          secret:
+            secretName: elasticsearch-es-http-certs-public

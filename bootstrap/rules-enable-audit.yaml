@@ -1,0 +1,116 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: rules-enable-audit
+  namespace: elastic
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 600
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: sel
+          image: alpine:3.20
+          env:
+            - name: ELASTIC_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: elasticsearch-es-elastic-user
+                  key: elastic
+            - name: DRY_RUN
+              value: "false"
+          volumeMounts:
+            - name: es-ca
+              mountPath: /certs
+              readOnly: true
+          command:
+            - sh
+            - -c
+            - |
+              apk add --no-cache curl jq python3 >/dev/null 2>&1
+              cat > /tmp/sel.py <<'PYEOF'
+              import json, fnmatch, re, os, ssl, base64, urllib.request, urllib.error
+
+              ES  = "https://elasticsearch-es-http.elastic.svc:9200"
+              KIB = "http://kibana-kb-http:5601"
+              PW  = os.environ["ELASTIC_PASSWORD"]
+              DRY = os.environ.get("DRY_RUN","true") == "true"
+              CTX = ssl.create_default_context(cafile="/certs/ca.crt")
+              BASIC = "Basic " + base64.b64encode(f"elastic:{PW}".encode()).decode()
+
+              def call(url, body=None, ctx=CTX, kibana=False):
+                  data = json.dumps(body).encode() if body is not None else None
+                  h = {"Content-Type":"application/json","Authorization":BASIC}
+                  if kibana: h["kbn-xsrf"] = "true"
+                  req = urllib.request.Request(url, data=data, method="POST" if data else "GET", headers=h)
+                  try:
+                      return json.load(urllib.request.urlopen(req, context=ctx, timeout=120))
+                  except urllib.error.HTTPError as e:
+                      print(f"    HTTP {e.code}: {e.read().decode()[:200]}"); raise
+
+              # only names that look like the audit data stream
+              hits = call(f"{ES}/.kibana_alerting_cases_*/_search",
+                  {"size":2400,"_source":["alert"],"query":{"match_all":{}}})["hits"]["hits"]
+              print(f"  total rules: {len(hits)}")
+
+              def patterns_of(a):
+                  p = a.get("params",{}) or {}
+                  out = []
+                  for k in ("index","indexes","indices"):
+                      v = p.get(k)
+                      if isinstance(v,list): out += [str(x) for x in v]
+                      elif isinstance(v,str) and v: out.append(v)
+                  q = p.get("query") or ""
+                  if isinstance(q,str):
+                      for m in re.finditer(r"(?i)\bFROM\s+([A-Za-z0-9_.*\-]+(?:\s*,\s*[A-Za-z0-9_.*\-]+)*)", q):
+                          out += [t.strip() for t in m.group(1).split(",")]
+                  return sorted(set(x for x in out if x and x!="*"))
+
+              AUDIT = re.compile(r"k8s_audit|kube-apiserver|kubernetes\.audit|audit", re.I)
+              K8S   = re.compile(r"kubernetes|k8s|kubelet|kubectl|cluster|pod|namespace|serviceaccount|role|rbac|secret|exec", re.I)
+
+              sel = []
+              for h in hits:
+                  src = h["_source"]
+                  if "alert" not in src: continue
+                  a = src["alert"]
+                  if a.get("enabled"): continue
+                  sev = (a.get("params") or {}).get("severity","?")
+                  name = a.get("name","?")
+                  tags = " ".join(a.get("tags") or [])
+                  pats = patterns_of(a)
+                  blob = name + " " + tags + " " + " ".join(pats)
+                  # must point at the audit data specifically OR be k8s-scoped against it
+                  if not any(fnmatch.fnmatch("logs-kubernetes.audit_logs-2026.12.12", p) for p in pats):
+                      continue
+                  if not (AUDIT.search(blob) or K8S.search(blob)):
+                      continue
+                  sel.append((sev, name, h["_id"].replace("alert:","",1), pats))
+
+              order = {"critical":0,"high":1,"medium":2,"low":3}
+              sel.sort(key=lambda r: order.get(r[0],9))
+              from collections import Counter
+              print(f"  matched (not yet enabled): {len(sel)}")
+              for k,v in Counter(r[0] for r in sel).most_common():
+                  print(f"    {k}: {v}")
+              print("  list:")
+              for r in sel[:40]:
+                  print(f"    [{r[0]:8s}] {r[1][:64]}  <- {','.join(r[3])[:34]}")
+
+              if DRY or not sel:
+                  print("\n  DRY RUN - nothing enabled")
+              else:
+                  ids = [r[2] for r in sel]
+                  ok = 0
+                  for i in range(0,len(ids),100):
+                      resp = call(f"{KIB}/api/detection_engine/rules/_bulk_action",
+                                  {"action":"enable","ids":ids[i:i+100]}, ctx=None, kibana=True)
+                      ok += resp.get("attributes",{}).get("summary",{}).get("succeeded",0)
+                  print(f"\n  ENABLED: {ok} / {len(ids)}")
+              PYEOF
+              python3 /tmp/sel.py
+      volumes:
+        - name: es-ca
+          secret:
+            secretName: elasticsearch-es-http-certs-public
