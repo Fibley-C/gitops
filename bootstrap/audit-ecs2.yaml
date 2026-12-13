@@ -61,15 +61,23 @@ spec:
                         "properties": {
                           "name": { "type": "keyword" }, "interactive": { "type": "boolean" },
                           "command_line": { "type": "keyword" }, "executable": { "type": "keyword" },
-                          "pid": { "type": "long" }, "parent": { "properties": { "name": { "type": "keyword" } } }
+                          "pid": { "type": "long" }, "args": { "type": "keyword" },
+                          "parent": { "properties": { "name": { "type": "keyword" } } }
                         }
                       },
-                      "system": { "properties": { "process": { "properties": { "cpu": { "properties": { "total": { "properties": { "norm": { "properties": { "pct": { "type": "float" } } } } } } } } } } },
+                      "orchestrator": {
+                        "properties": {
+                          "cluster": { "properties": { "name": { "type": "keyword" }, "id": { "type": "keyword" } } },
+                          "namespace": { "type": "keyword" }, "type": { "type": "keyword" }
+                        }
+                      },
+                      "system": { "properties": { "cpu": { "properties": { "total": { "properties": { "norm": { "properties": { "pct": { "type": "float" } } } } } } }, "process": { "properties": { "cpu": { "properties": { "total": { "properties": { "norm": { "properties": { "pct": { "type": "float" } } } } } } } } } } },
                       "event": {
                         "properties": {
                           "action": { "type": "keyword" }, "outcome": { "type": "keyword" },
                           "category": { "type": "keyword" }, "type": { "type": "keyword" },
-                          "dataset": { "type": "keyword" }, "module": { "type": "keyword" }, "kind": { "type": "keyword" }
+                          "dataset": { "type": "keyword" }, "module": { "type": "keyword" }, "kind": { "type": "keyword" },
+                          "code": { "type": "keyword" }, "provider": { "type": "keyword" }, "reason": { "type": "keyword" }
                         }
                       },
                       "kubernetes": {
