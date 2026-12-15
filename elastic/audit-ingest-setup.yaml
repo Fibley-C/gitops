@@ -38,7 +38,8 @@ data:
   template.json: |
     {
       "index_patterns": ["logs-kubernetes.audit_logs-*"],
-      "priority": 300,
+      "priority": 500,
+      "data_stream": {},
       "template": {
         "mappings": {
           "dynamic_templates": [
