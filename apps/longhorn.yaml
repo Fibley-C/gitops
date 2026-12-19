@@ -69,7 +69,7 @@ spec:
         - name: ingress.enabled
           value: "true"
         - name: ingress.host
-          value: longhorn-192.168.1.42.nip.io
+          value: longhorn.192.168.1.42.traefik.me
         - name: ingress.ingressClassName
           value: traefik
         - name: ingress.path
