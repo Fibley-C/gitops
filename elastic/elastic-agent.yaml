@@ -133,10 +133,11 @@ spec:
                     fieldPath: spec.nodeName
             resources:
               requests:
-                memory: 100Mi
+                memory: 200Mi
                 cpu: 100m
+              # 300Mi OOMKilled the embedded otel collector (~261MB RSS).
               limits:
-                memory: 300Mi
+                memory: 512Mi
             volumeMounts:
               - name: proc
                 mountPath: /hostfs/proc
