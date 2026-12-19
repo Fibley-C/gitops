@@ -16,7 +16,7 @@ data:
         id: k3s-apiserver-audit
         enabled: true
         paths:
-          - /host-logs/k3s-audit.log
+          - /host-audit/audit.log
         parsers:
           # Nest under kubernetes.audit.* — that is the field path Elastic's
           # prebuilt Kubernetes detection rules query (ES|QL:
@@ -111,8 +111,8 @@ spec:
               mountPath: /usr/share/filebeat/filebeat.yml
               subPath: filebeat.yml
               readOnly: true
-            - name: host-logs
-              mountPath: /host-logs
+            - name: host-audit
+              mountPath: /host-audit
               readOnly: true
             - name: es-ca
               mountPath: /certs
@@ -123,9 +123,9 @@ spec:
         - name: config
           configMap:
             name: k8s-audit-shipper-config
-        - name: host-logs
+        - name: host-audit
           hostPath:
-            path: /var/log
+            path: /var/lib/k3s-audit
             type: Directory
         - name: es-ca
           secret:
