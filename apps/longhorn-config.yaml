@@ -1,0 +1,26 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: longhorn-config
+  namespace: argocd
+  annotations:
+    # Cluster-scoped StorageClass; no CRD dependency on the longhorn chart,
+    # but wave 0 keeps it ordered with the longhorn Application.
+    argocd.argoproj.io/sync-wave: "0"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  destination:
+    name: in-cluster
+    namespace: longhorn-system
+  source:
+    path: manifests/longhorn
+    repoURL: https://github.com/Fibley-C/gitops
+    targetRevision: main
+    directory:
+      recurse: true
+  syncPolicy:
+    automated: {}
+    syncOptions:
+      - CreateNamespace=true

@@ -1,0 +1,29 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: cert-manager-config
+  namespace: argocd
+  annotations:
+    # Wave 1: applied only once Application/cert-manager is Synced+Healthy,
+    # i.e. the cert-manager.io CRDs actually exist. CRs live outside apps/ so
+    # app-of-apps does not validate them before the CRDs are installed.
+    argocd.argoproj.io/sync-wave: "1"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  destination:
+    name: in-cluster
+    namespace: cert-manager
+  source:
+    path: manifests/cert-manager
+    repoURL: https://github.com/Fibley-C/gitops
+    targetRevision: main
+    directory:
+      recurse: true
+  syncPolicy:
+    automated: {}
+    syncOptions:
+      - CreateNamespace=true
+      # Tolerate the CRDs appearing a moment after first discovery.
+      - SkipDryRunOnMissingResource=true

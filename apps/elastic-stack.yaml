@@ -18,7 +18,7 @@ spec:
     name: in-cluster
     namespace: elastic
   source:
-    path: elastic
+    path: manifests/elastic
     repoURL: https://github.com/Fibley-C/gitops
     targetRevision: main
     directory:

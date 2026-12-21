@@ -1,27 +1,29 @@
-# MetalLB configuration.
-#
-# These CRs are not part of the MetalLB Helm chart, so they are managed here
-# by app-of-apps. sync-wave 1 keeps them behind the metallb Application so the
-# CRDs are present on a fresh cluster before these are applied.
-apiVersion: metallb.io/v1beta1
-kind: IPAddressPool
+apiVersion: argoproj.io/v1alpha1
+kind: Application
 metadata:
-  name: default-pool
-  namespace: metallb-system
+  name: metallb-config
+  namespace: argocd
   annotations:
+    # Wave 1: applied only once Application/metallb is Synced+Healthy,
+    # i.e. the metallb.io CRDs actually exist. CRs live outside apps/ so
+    # app-of-apps does not validate them before the CRDs are installed.
     argocd.argoproj.io/sync-wave: "1"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
 spec:
-  addresses:
-    - 192.168.1.40-192.168.1.61
-  autoAssign: true
----
-apiVersion: metallb.io/v1beta1
-kind: L2Advertisement
-metadata:
-  name: default
-  namespace: metallb-system
-  annotations:
-    argocd.argoproj.io/sync-wave: "1"
-spec:
-  ipAddressPools:
-    - default-pool
+  project: default
+  destination:
+    name: in-cluster
+    namespace: metallb-system
+  source:
+    path: manifests/metallb
+    repoURL: https://github.com/Fibley-C/gitops
+    targetRevision: main
+    directory:
+      recurse: true
+  syncPolicy:
+    automated: {}
+    syncOptions:
+      - CreateNamespace=true
+      # Tolerate the CRDs appearing a moment after first discovery.
+      - SkipDryRunOnMissingResource=true
