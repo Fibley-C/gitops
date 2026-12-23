@@ -10,10 +10,8 @@ ArgoCD app-of-apps repository for the homelab k3s cluster.
   `manifests/<component>`.
 - `manifests/` — raw Kubernetes and vendor CR manifests, one directory per
   component. Each directory is referenced by exactly one child Application.
-  - `manifests/elastic/` — ECK custom resources, agent, audit shipper, ingress.
   - `manifests/cert-manager/` — CA bootstrap `ClusterIssuer` + `Certificate`.
   - `manifests/metallb/` — `IPAddressPool` + `L2Advertisement`.
-  - `manifests/longhorn/` — single-replica `StorageClass` for Elasticsearch.
 - `renovate.json` — version bumps for charts in `apps/`.
 
 ## Rules
